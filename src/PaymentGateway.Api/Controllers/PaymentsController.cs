@@ -35,7 +35,7 @@ public class PaymentsController(
         
         //create bank client request
         var bankRequest = new BankPaymentRequest(
-            "222240534324" + postPaymentRequest.CardNumberLastFour, 
+            "222240534324" + postPaymentRequest.CardNumber, 
             postPaymentRequest.ExpiryMonth.ToString("D2") + postPaymentRequest.ExpiryYear.ToString("D2"), 
             postPaymentRequest.Currency,
             postPaymentRequest.Amount,
@@ -53,7 +53,7 @@ public class PaymentsController(
                     {
                         Id = Guid.NewGuid(),
                         Amount = postPaymentRequest.Amount,
-                        CardNumberLastFour = postPaymentRequest.CardNumberLastFour,
+                        CardNumberLastFour = postPaymentRequest.CardNumber.Substring(11, 4),
                         ExpiryMonth = postPaymentRequest.ExpiryMonth,
                         Currency = postPaymentRequest.Currency,
                         ExpiryYear = postPaymentRequest.ExpiryYear,
