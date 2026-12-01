@@ -1,3 +1,4 @@
+using PaymentGateway.Api.BankClient;
 using PaymentGateway.Api.Services;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -10,6 +11,7 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
 builder.Services.AddSingleton<PaymentsRepository>();
+builder.Services.AddHttpClient<IBankClient, BankClient>(c => c.BaseAddress = new Uri("http://localhost:8080/"));
 
 var app = builder.Build();
 

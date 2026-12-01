@@ -4,6 +4,8 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 
 using PaymentGateway.Api.Controllers;
+using PaymentGateway.Api.Enums;
+using PaymentGateway.Api.Models.Requests;
 using PaymentGateway.Api.Models.Responses;
 using PaymentGateway.Api.Services;
 
@@ -57,5 +59,32 @@ public class PaymentsControllerTests
         
         // Assert
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+    
+
+    [Fact]
+    public async Task Returns200OnSuccessfulPostPayment()
+    {
+        // Arrange
+        var webApplicationFactory = new WebApplicationFactory<PaymentsController>();
+        var client = webApplicationFactory.CreateClient();
+
+        var request = new PostPaymentRequest
+        {
+            ExpiryYear = _random.Next(2023, 2030),
+            ExpiryMonth = _random.Next(1, 12),
+            Amount = _random.Next(1, 10000),
+            CardNumberLastFour = 1111, //ends in odd number therefore should be authorised
+            Currency = "GBP"
+        };
+        
+        // Act
+        var response = await client.PostAsJsonAsync("/api/Payments", request);
+        
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        
+        var result = await response.Content.ReadFromJsonAsync<PostPaymentResponse>();
+        Assert.Equal(PaymentStatus.Authorized, result!.Status);
     }
 }

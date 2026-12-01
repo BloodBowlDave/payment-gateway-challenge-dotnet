@@ -1,5 +1,8 @@
 ﻿using Microsoft.AspNetCore.Mvc;
 
+using PaymentGateway.Api.BankClient;
+using PaymentGateway.Api.Enums;
+using PaymentGateway.Api.Models.Requests;
 using PaymentGateway.Api.Models.Responses;
 using PaymentGateway.Api.Services;
 
@@ -7,7 +10,10 @@ namespace PaymentGateway.Api.Controllers;
 
 [Route("api/[controller]")]
 [ApiController]
-public class PaymentsController(PaymentsRepository paymentsRepository) : Controller
+public class PaymentsController(
+    PaymentsRepository paymentsRepository,
+    IBankClient bankClient
+    ) : Controller
 {
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<PostPaymentResponse?>> GetPaymentAsync(Guid id)
@@ -20,5 +26,50 @@ public class PaymentsController(PaymentsRepository paymentsRepository) : Control
         }
 
         return new OkObjectResult(payment);
+    }
+    
+    [HttpPost]
+    public async Task<ActionResult<PostPaymentResponse?>> PostPaymentAsync(PostPaymentRequest postPaymentRequest)
+    {
+        //validate
+        
+        //create bank client request
+        var bankRequest = new BankPaymentRequest(
+            "222240534324" + postPaymentRequest.CardNumberLastFour, 
+            postPaymentRequest.ExpiryMonth.ToString("D2") + postPaymentRequest.ExpiryYear.ToString("D2"), 
+            postPaymentRequest.Currency,
+            postPaymentRequest.Amount,
+            postPaymentRequest.Cvv.ToString());
+        
+        //send
+        var bankResponse = await bankClient.AuthorizeAsync(bankRequest);
+
+        switch (bankResponse)
+        {
+            case BankResult.Authorized:
+            case BankResult.Declined:
+                {
+                    var response = new PostPaymentResponse
+                    {
+                        Id = Guid.NewGuid(),
+                        Amount = postPaymentRequest.Amount,
+                        CardNumberLastFour = postPaymentRequest.CardNumberLastFour,
+                        ExpiryMonth = postPaymentRequest.ExpiryMonth,
+                        Currency = postPaymentRequest.Currency,
+                        ExpiryYear = postPaymentRequest.ExpiryYear,
+                        Status = bankResponse == BankResult.Authorized ? PaymentStatus.Authorized :  PaymentStatus.Declined
+                    };
+            
+                    paymentsRepository.Add(response);
+                    
+                    return new OkObjectResult(response);
+                }
+            case BankResult.Unavailable:
+                {
+                    return new StatusCodeResult(StatusCodes.Status503ServiceUnavailable);
+                }
+            default:
+                throw new ArgumentOutOfRangeException(nameof(bankResponse), bankResponse, null);
+        }
     }
 }
