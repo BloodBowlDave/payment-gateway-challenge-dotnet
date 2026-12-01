@@ -66,7 +66,8 @@ public class PaymentsController(
                 }
             case BankResult.Unavailable:
                 {
-                    return new StatusCodeResult(StatusCodes.Status503ServiceUnavailable);
+                    Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                    return new EmptyResult();
                 }
             default:
                 throw new ArgumentOutOfRangeException(nameof(bankResponse), bankResponse, null);

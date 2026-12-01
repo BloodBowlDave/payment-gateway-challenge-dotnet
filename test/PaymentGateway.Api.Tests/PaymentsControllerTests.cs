@@ -108,7 +108,6 @@ public class PaymentsControllerTests
         Assert.Equal("1111", paymentResponse.CardNumberLastFour);
         Assert.Equal("GBP", paymentResponse.Currency);
     }
-    
 
     [Fact]
     public async Task PaymentDeclinedThenRetrievedSuccessfully()
@@ -122,7 +121,7 @@ public class PaymentsControllerTests
             ExpiryYear = 2028,
             ExpiryMonth = 7,
             Amount = 4321,
-            CardNumber = "2222222222222222", //ends in odd number therefore should be authorised
+            CardNumber = "2222222222222222", //ends in even number therefore should be declined
             Currency = "EUR"
         };
         
@@ -156,5 +155,31 @@ public class PaymentsControllerTests
         Assert.Equal(4321, paymentResponse.Amount);
         Assert.Equal("2222", paymentResponse.CardNumberLastFour);
         Assert.Equal("EUR", paymentResponse.Currency);
+    }
+    
+    [Fact]
+    public async Task BankClientReturnsUnavailable()
+    {
+        // Arrange
+        var webApplicationFactory = new WebApplicationFactory<PaymentsController>();
+        var client = webApplicationFactory.CreateClient();
+
+        var request = new PostPaymentRequest
+        {
+            ExpiryYear = 2029,
+            ExpiryMonth = 8,
+            Amount = 6789,
+            CardNumber = "00000000000000000000", //ends in zero therefore bank client should be unavailable
+            Currency = "USD"
+        };
+        
+        // Act
+        var response = await client.PostAsJsonAsync("/api/Payments", request);
+        
+        // Assert
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        
+        var paymentResponse = await response.Content.ReadAsStringAsync();
+        Assert.Empty(paymentResponse);
     }
 }
