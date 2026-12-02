@@ -33,7 +33,7 @@ public class PaymentsController(
     {
         var bankRequest = new BankPaymentRequest(
             postPaymentRequest.CardNumber!, 
-            postPaymentRequest.ExpiryMonth + '/' + postPaymentRequest.ExpiryYear.ToString(), 
+            $"{postPaymentRequest.ExpiryMonth:D2}/{postPaymentRequest.ExpiryYear}",
             postPaymentRequest.Currency!,
             (int) postPaymentRequest.Amount!,
             postPaymentRequest.Cvv!);
