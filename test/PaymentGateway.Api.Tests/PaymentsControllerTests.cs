@@ -1,6 +1,7 @@
 ﻿using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -17,6 +18,13 @@ namespace PaymentGateway.Api.Tests;
 public class PaymentsControllerTests
 {
     private readonly Random _random = new();
+
+    // Accepts the status as either a string or a number, so deserialising never hides
+    // how it was sent; AssertStatusSentAsString checks the wire format explicitly.
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() }
+    };
     
     /// <summary>
     /// Creates a client whose outgoing bank calls still reach the simulator, but whose
@@ -28,6 +36,14 @@ public class PaymentsControllerTests
                 services.ConfigureHttpClientDefaults(http =>
                     http.AddHttpMessageHandler(() => new BankRequestRecorder(bankRequests)))))
             .CreateClient();
+
+    private static async Task AssertStatusSentAsString(HttpResponseMessage response, string expected)
+    {
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var status = json.RootElement.GetProperty("status");
+        Assert.Equal(JsonValueKind.String, status.ValueKind);
+        Assert.Equal(expected, status.GetString());
+    }
 
     private sealed class BankRequestRecorder(List<JsonElement> requests) : DelegatingHandler
     {
@@ -46,6 +62,7 @@ public class PaymentsControllerTests
         var payment = new PostPaymentResponse
         {
             Id = Guid.NewGuid(),
+            Status = PaymentStatus.Authorized,
             ExpiryYear = _random.Next(2023, 2030),
             ExpiryMonth = _random.Next(1, 12),
             Amount = _random.Next(1, 10000),
@@ -64,10 +81,11 @@ public class PaymentsControllerTests
 
         // Act
         var response = await client.GetAsync($"/api/Payments/{payment.Id}");
-        var paymentResponse = await response.Content.ReadFromJsonAsync<PostPaymentResponse>();
+        var paymentResponse = await response.Content.ReadFromJsonAsync<PostPaymentResponse>(JsonOptions);
         
         // Assert
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        await AssertStatusSentAsString(response, "Authorized");
         Assert.NotNull(paymentResponse);
     }
 
@@ -114,8 +132,10 @@ public class PaymentsControllerTests
         Assert.Equal("GBP", bankRequest.GetProperty("currency").GetString());
         Assert.Equal(1234, bankRequest.GetProperty("amount").GetInt32());
         Assert.Equal("456", bankRequest.GetProperty("cvv").GetString());
+
+        await AssertStatusSentAsString(response, "Authorized");
         
-        var result = await response.Content.ReadFromJsonAsync<PostPaymentResponse>();
+        var result = await response.Content.ReadFromJsonAsync<PostPaymentResponse>(JsonOptions);
         Assert.Equal(PaymentStatus.Authorized, result!.Status);
         Assert.Equal(2027, result.ExpiryYear);
         Assert.Equal(6, result.ExpiryMonth);
@@ -128,10 +148,11 @@ public class PaymentsControllerTests
 
         // Act
         var getResponse = await client.GetAsync($"/api/Payments/{id}");
-        var paymentResponse = await getResponse.Content.ReadFromJsonAsync<PostPaymentResponse>();
+        var paymentResponse = await getResponse.Content.ReadFromJsonAsync<PostPaymentResponse>(JsonOptions);
         
         // Assert
         Assert.Equal(HttpStatusCode.OK, getResponse.StatusCode);
+        await AssertStatusSentAsString(getResponse, "Authorized");
         Assert.NotNull(paymentResponse);
         Assert.Equal(PaymentStatus.Authorized, paymentResponse!.Status);
         Assert.Equal(2027, paymentResponse.ExpiryYear);
@@ -170,8 +191,10 @@ public class PaymentsControllerTests
         Assert.Equal("EUR", bankRequest.GetProperty("currency").GetString());
         Assert.Equal(4321, bankRequest.GetProperty("amount").GetInt32());
         Assert.Equal("987", bankRequest.GetProperty("cvv").GetString());
+
+        await AssertStatusSentAsString(response, "Declined");
         
-        var result = await response.Content.ReadFromJsonAsync<PostPaymentResponse>();
+        var result = await response.Content.ReadFromJsonAsync<PostPaymentResponse>(JsonOptions);
         Assert.Equal(PaymentStatus.Declined, result!.Status);
         Assert.Equal(2028, result.ExpiryYear);
         Assert.Equal(7, result.ExpiryMonth);
@@ -184,10 +207,11 @@ public class PaymentsControllerTests
 
         // Act
         var getResponse = await client.GetAsync($"/api/Payments/{id}");
-        var paymentResponse = await getResponse.Content.ReadFromJsonAsync<PostPaymentResponse>();
+        var paymentResponse = await getResponse.Content.ReadFromJsonAsync<PostPaymentResponse>(JsonOptions);
         
         // Assert
         Assert.Equal(HttpStatusCode.OK, getResponse.StatusCode);
+        await AssertStatusSentAsString(getResponse, "Declined");
         Assert.NotNull(paymentResponse);
         Assert.Equal(PaymentStatus.Declined, paymentResponse!.Status);
         Assert.Equal(2028, paymentResponse.ExpiryYear);
