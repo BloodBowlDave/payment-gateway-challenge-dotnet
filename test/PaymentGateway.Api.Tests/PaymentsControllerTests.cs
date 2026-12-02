@@ -1,5 +1,6 @@
 ﻿using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -17,6 +18,27 @@ public class PaymentsControllerTests
 {
     private readonly Random _random = new();
     
+    /// <summary>
+    /// Creates a client whose outgoing bank calls still reach the simulator, but whose
+    /// request bodies are recorded so tests can check what the gateway sent.
+    /// </summary>
+    private static HttpClient CreateClientRecordingBankRequests(List<JsonElement> bankRequests) =>
+        new WebApplicationFactory<PaymentsController>()
+            .WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+                services.ConfigureHttpClientDefaults(http =>
+                    http.AddHttpMessageHandler(() => new BankRequestRecorder(bankRequests)))))
+            .CreateClient();
+
+    private sealed class BankRequestRecorder(List<JsonElement> requests) : DelegatingHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var body = await request.Content!.ReadAsStringAsync(cancellationToken);
+            requests.Add(JsonDocument.Parse(body).RootElement.Clone());
+            return await base.SendAsync(request, cancellationToken);
+        }
+    }
+
     [Fact]
     public async Task RetrievesAPaymentSuccessfully()
     {
@@ -67,8 +89,8 @@ public class PaymentsControllerTests
     public async Task PaymentAuthorisedThenRetrievedSuccessfully()
     {
         // Arrange
-        var webApplicationFactory = new WebApplicationFactory<PaymentsController>();
-        var client = webApplicationFactory.CreateClient();
+        var bankRequests = new List<JsonElement>();
+        var client = CreateClientRecordingBankRequests(bankRequests);
 
         var request = new PostPaymentRequest
         {
@@ -85,6 +107,13 @@ public class PaymentsControllerTests
         
         // Assert
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var bankRequest = Assert.Single(bankRequests);
+        Assert.Equal("1111111111111111", bankRequest.GetProperty("card_number").GetString());
+        Assert.Equal("06/2027", bankRequest.GetProperty("expiry_date").GetString());
+        Assert.Equal("GBP", bankRequest.GetProperty("currency").GetString());
+        Assert.Equal(1234, bankRequest.GetProperty("amount").GetInt32());
+        Assert.Equal("456", bankRequest.GetProperty("cvv").GetString());
         
         var result = await response.Content.ReadFromJsonAsync<PostPaymentResponse>();
         Assert.Equal(PaymentStatus.Authorized, result!.Status);
@@ -116,8 +145,8 @@ public class PaymentsControllerTests
     public async Task PaymentDeclinedThenRetrievedSuccessfully()
     {
         // Arrange
-        var webApplicationFactory = new WebApplicationFactory<PaymentsController>();
-        var client = webApplicationFactory.CreateClient();
+        var bankRequests = new List<JsonElement>();
+        var client = CreateClientRecordingBankRequests(bankRequests);
 
         var request = new PostPaymentRequest
         {
@@ -134,6 +163,13 @@ public class PaymentsControllerTests
         
         // Assert
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var bankRequest = Assert.Single(bankRequests);
+        Assert.Equal("2222222222222222", bankRequest.GetProperty("card_number").GetString());
+        Assert.Equal("07/2028", bankRequest.GetProperty("expiry_date").GetString());
+        Assert.Equal("EUR", bankRequest.GetProperty("currency").GetString());
+        Assert.Equal(4321, bankRequest.GetProperty("amount").GetInt32());
+        Assert.Equal("987", bankRequest.GetProperty("cvv").GetString());
         
         var result = await response.Content.ReadFromJsonAsync<PostPaymentResponse>();
         Assert.Equal(PaymentStatus.Declined, result!.Status);
