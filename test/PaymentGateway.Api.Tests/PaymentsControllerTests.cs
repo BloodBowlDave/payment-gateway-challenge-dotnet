@@ -1,5 +1,7 @@
 ﻿using System.Net;
 using System.Net.Http.Json;
+
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -74,6 +76,7 @@ public class PaymentsControllerTests
             ExpiryMonth = 6,
             Amount = 1234,
             CardNumber = "1111111111111111", //ends in odd number therefore should be authorised
+            Cvv = "456",
             Currency = "GBP"
         };
         
@@ -122,6 +125,7 @@ public class PaymentsControllerTests
             ExpiryMonth = 7,
             Amount = 4321,
             CardNumber = "2222222222222222", //ends in even number therefore should be declined
+            Cvv = "987",
             Currency = "EUR"
         };
         
@@ -169,7 +173,8 @@ public class PaymentsControllerTests
             ExpiryYear = 2029,
             ExpiryMonth = 8,
             Amount = 6789,
-            CardNumber = "00000000000000000000", //ends in zero therefore bank client should be unavailable
+            CardNumber = "0000000000000000", //ends in zero therefore bank client should be unavailable
+            Cvv = "123",
             Currency = "USD"
         };
         
@@ -181,5 +186,64 @@ public class PaymentsControllerTests
         
         var paymentResponse = await response.Content.ReadAsStringAsync();
         Assert.Empty(paymentResponse);
+    }
+    
+    public static TheoryData<string, object?, string> InvalidFieldCases => new()
+    {
+        // Required
+        { "CardNumber", null,                    "The CardNumber field is required." },
+        { "ExpiryMonth", null,                   "The ExpiryMonth field is required." },
+        { "ExpiryYear", null,                    "The ExpiryYear field is required." },
+        { "Currency", null,                      "The Currency field is required." },
+        { "Amount", null,                        "The Amount field is required." },
+        { "Cvv", null,                           "The Cvv field is required." },
+
+        // Format / range
+        { "CardNumber", "1234",                  "CardNumber must be 14-19 digits." },
+        { "CardNumber", "22224053432488771234",  "CardNumber must be 14-19 digits." },
+        { "CardNumber", "2222abcd43248877",      "CardNumber must be 14-19 digits." },
+        { "ExpiryMonth", 0,                      "The field ExpiryMonth must be between 1 and 12." },
+        { "ExpiryMonth", 13,                     "The field ExpiryMonth must be between 1 and 12." },
+        { "ExpiryYear", 2020,                    "The expiry date must be in the future." },
+        { "Currency", "JPY",                     "Currency must be one of: GBP, USD, EUR." },
+        { "Currency", "gbp",                     "Currency must be one of: GBP, USD, EUR." },
+        { "Amount", 0,                           "The field Amount must be between 1 and 2147483647." },
+        { "Cvv", "12",                           "Cvv must be 3-4 digits." },
+        { "Cvv", "12345",                        "Cvv must be 3-4 digits." },
+        { "Cvv", "12a",                          "Cvv must be 3-4 digits." },
+    };
+
+    [Theory]
+    [MemberData(nameof(InvalidFieldCases))]
+    public async Task PostPayment_InvalidField_ReturnsBadRequest(string field, object? invalidValue, string expectedError)
+    {
+        // Arrange
+        var webApplicationFactory = new WebApplicationFactory<PaymentsController>();
+        var client = webApplicationFactory.CreateClient();
+
+        // Start from a valid request and break one field
+        var request = new Dictionary<string, object?>
+        {
+            ["CardNumber"] = "2222405343248877",
+            ["ExpiryMonth"] = 4,
+            ["ExpiryYear"] = DateTime.UtcNow.Year + 1,
+            ["Currency"] = "GBP",
+            ["Amount"] = 100,
+            ["Cvv"] = "123",
+        };
+        request[field] = invalidValue;
+
+        // Act
+        var response = await client.PostAsJsonAsync("/api/Payments", request);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+
+        var problemDetails = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+
+        Assert.Equal(400, problemDetails!.Status);
+        var error = Assert.Single(problemDetails.Errors);   // only the broken field fails
+        Assert.Equal(field, error.Key);
+        Assert.Equal(new[] { expectedError }, error.Value);
     }
 }

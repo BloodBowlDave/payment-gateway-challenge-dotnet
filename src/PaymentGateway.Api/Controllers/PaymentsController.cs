@@ -31,17 +31,13 @@ public class PaymentsController(
     [HttpPost]
     public async Task<ActionResult<PostPaymentResponse?>> PostPaymentAsync(PostPaymentRequest postPaymentRequest)
     {
-        //validate
-        
-        //create bank client request
         var bankRequest = new BankPaymentRequest(
-            "222240534324" + postPaymentRequest.CardNumber, 
-            postPaymentRequest.ExpiryMonth.ToString("D2") + postPaymentRequest.ExpiryYear.ToString("D2"), 
-            postPaymentRequest.Currency,
-            postPaymentRequest.Amount,
-            postPaymentRequest.Cvv.ToString());
+            postPaymentRequest.CardNumber!, 
+            postPaymentRequest.ExpiryMonth + '/' + postPaymentRequest.ExpiryYear.ToString(), 
+            postPaymentRequest.Currency!,
+            (int) postPaymentRequest.Amount!,
+            postPaymentRequest.Cvv!);
         
-        //send
         var bankResponse = await bankClient.AuthorizeAsync(bankRequest);
 
         switch (bankResponse)
@@ -52,11 +48,11 @@ public class PaymentsController(
                     var response = new PostPaymentResponse
                     {
                         Id = Guid.NewGuid(),
-                        Amount = postPaymentRequest.Amount,
-                        CardNumberLastFour = postPaymentRequest.CardNumber.Substring(11, 4),
-                        ExpiryMonth = postPaymentRequest.ExpiryMonth,
-                        Currency = postPaymentRequest.Currency,
-                        ExpiryYear = postPaymentRequest.ExpiryYear,
+                        Amount = (int) postPaymentRequest.Amount,
+                        CardNumberLastFour = postPaymentRequest.CardNumber!.Substring(postPaymentRequest.CardNumber.Length - 4, 4),
+                        ExpiryMonth = (int) postPaymentRequest.ExpiryMonth!,
+                        Currency = postPaymentRequest.Currency!,
+                        ExpiryYear = (int) postPaymentRequest.ExpiryYear!,
                         Status = bankResponse == BankResult.Authorized ? PaymentStatus.Authorized :  PaymentStatus.Declined
                     };
             
